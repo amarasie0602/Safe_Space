@@ -27,3 +27,11 @@ dist-ssr
 # Browser test artifacts
 /test-results/
 /playwright-report/
+
+# Local audits and generated captures
+/screenshots/
+/.audit-*.cjs
+/audit-results.json
+/lh-*.json
+/remotion-check-*.png
+/remotion-full.png
