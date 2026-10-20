@@ -13,3 +13,6 @@ coverage/
 .railway/
 .DS_Store
 Thumbs.db
+
+# Local PDF inspection dependency
+docs/.pdf-tools/
