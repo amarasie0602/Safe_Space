@@ -24,12 +24,19 @@ const AUTH_ATTEMPT_PATHS = [
   '/counselors/login',
 ];
 
+let redirectingToLogin = false;
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     const isAuthAttempt = AUTH_ATTEMPT_PATHS.some((path) => error.config?.url?.includes(path));
-    if (error.response?.status === 401 && !isAuthAttempt) {
-      window.location.href = '/login';
+    if (error.response?.status === 401 && !isAuthAttempt && !redirectingToLogin) {
+      redirectingToLogin = true;
+      const isCounselor = !!localStorage.getItem('counselorToken');
+      // Clear the rejected session before navigating: otherwise providers on
+      // the login page repeat the same requests and reload it indefinitely.
+      ['token', 'user', 'counselorToken', 'counselor'].forEach((key) => localStorage.removeItem(key));
+      window.location.replace(isCounselor ? '/counselor-login' : '/login');
     }
     return Promise.reject(error);
   }
