@@ -1,5 +1,6 @@
 const request = require('supertest');
 const { connectTestDb, clearTestDb, disconnectTestDb } = require('./testDb');
+const Reply = require('../models/Reply');
 
 let app;
 
@@ -62,6 +63,62 @@ describe('post safety-critical flagging', () => {
       .send({ category: 'mental_health', content: 'No token attached.' });
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe('post ownership and editing', () => {
+  test('only the author can edit or delete a post, and edits are rechecked for safety', async () => {
+    const authorToken = await registerUser('test_post_owner');
+    const otherToken = await registerUser('test_post_other');
+    const created = await request(app)
+      .post('/posts')
+      .set('Authorization', `Bearer ${authorToken}`)
+      .send({ category: 'gratitude', content: 'A post I can update.' });
+
+    const deniedEdit = await request(app)
+      .patch(`/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ content: 'Changed by someone else.' });
+    expect(deniedEdit.status).toBe(404);
+
+    const updated = await request(app)
+      .patch(`/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${authorToken}`)
+      .send({ category: 'mental_health', content: 'I want to die.' });
+    expect(updated.status).toBe(200);
+    expect(updated.body.category).toBe('mental_health');
+    expect(updated.body.flagged).toBe(true);
+    expect(updated.body.status).toBe('under_review');
+
+    const deniedDelete = await request(app)
+      .delete(`/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${otherToken}`);
+    expect(deniedDelete.status).toBe(404);
+
+    const deletion = await request(app)
+      .delete(`/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${authorToken}`);
+    expect(deletion.status).toBe(204);
+  });
+
+  test('deleting an owned post also deletes its replies', async () => {
+    const authorToken = await registerUser('test_post_withreply');
+    const replierToken = await registerUser('test_post_replier');
+    const created = await request(app)
+      .post('/posts')
+      .set('Authorization', `Bearer ${authorToken}`)
+      .send({ category: 'gratitude', content: 'A post with a reply.' });
+    const reply = await request(app)
+      .post(`/posts/${created.body._id}/replies`)
+      .set('Authorization', `Bearer ${replierToken}`)
+      .send({ body: 'A supportive reply.' });
+    expect(reply.status).toBe(201);
+
+    const deletion = await request(app)
+      .delete(`/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${authorToken}`);
+    expect(deletion.status).toBe(204);
+    expect(await Reply.countDocuments({ post: created.body._id })).toBe(0);
   });
 });
 

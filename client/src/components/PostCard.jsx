@@ -9,6 +9,7 @@ import { SavedPostsContext } from '../context/SavedPostsContext';
 import PostOptionsMenu from './PostOptionsMenu';
 import PostReplies from './PostReplies';
 import Icon from './Icon';
+import { CATEGORIES } from '../utils/categories';
 
 // Three distinct, real, independently-tracked reaction types (backend:
 // Post.reactions, one per user, mutually exclusive) — not decorative, each
@@ -29,6 +30,12 @@ const countsFromReactions = (reactions = []) => {
 
 const PostCard = ({ post, showFlagged, index = 0, featured = false }) => {
   const { user } = useContext(AuthContext);
+  const [displayPost, setDisplayPost] = useState(post);
+  const [editing, setEditing] = useState(false);
+  const [editCategory, setEditCategory] = useState(post.category);
+  const [editContent, setEditContent] = useState(post.content);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [counts, setCounts] = useState(() => countsFromReactions(post.reactions));
   const [userReaction, setUserReaction] = useState(
     () => (user ? (post.reactions || []).find((r) => r.user === user.id)?.type ?? null : null)
@@ -79,6 +86,27 @@ const PostCard = ({ post, showFlagged, index = 0, featured = false }) => {
     }
   };
 
+  const handleUpdatePost = async (event) => {
+    event.preventDefault();
+    setSavingEdit(true);
+    try {
+      const { data } = await api.patch(`/posts/${post._id}`, {
+        category: editCategory,
+        content: editContent,
+      });
+      setDisplayPost(data);
+      setEditing(false);
+      if (data.status !== 'visible') setDeleted(true);
+      showToast(data.flagged ? 'Post updated and sent for review' : 'Post updated');
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Unable to update this post right now.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  if (deleted) return null;
+
   return (
     <div
       className={`post-card${featured ? ' post-card-featured' : ''}`}
@@ -90,18 +118,55 @@ const PostCard = ({ post, showFlagged, index = 0, featured = false }) => {
         </span>
       )}
       <div className="post-card-header">
-        <AnonymousAvatar seed={post.author?._id} avatarId={post.author?.avatarId} />
+        <AnonymousAvatar seed={displayPost.author?._id} avatarId={displayPost.author?.avatarId} />
         <div className="post-card-authorline">
           <div className="post-card-meta">
-            <strong>{post.author?.pseudonym}</strong>
-            <CategoryTag category={post.category} />
+            <strong>{displayPost.author?.pseudonym}</strong>
+            <CategoryTag category={displayPost.category} />
           </div>
-          <span className="text-muted">{timeAgo(post.createdAt)}</span>
+          <span className="text-muted">{timeAgo(displayPost.createdAt)}</span>
         </div>
-        {showFlagged && post.flagged && <span className="badge badge-danger">flagged</span>}
-        <PostOptionsMenu post={post} />
+        {showFlagged && displayPost.flagged && <span className="badge badge-danger">flagged</span>}
+        <PostOptionsMenu
+          post={displayPost}
+          onEdit={() => {
+            setEditCategory(displayPost.category);
+            setEditContent(displayPost.content);
+            setEditing(true);
+          }}
+          onDeleted={() => setDeleted(true)}
+        />
       </div>
-      <p className="post-card-content">{post.content}</p>
+      {editing ? (
+        <form className="post-edit-form" onSubmit={handleUpdatePost}>
+          <label className="field">
+            Category
+            <select value={editCategory} onChange={(event) => setEditCategory(event.target.value)}>
+              {CATEGORIES.map((category) => (
+                <option key={category.value} value={category.value}>{category.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Post
+            <textarea
+              value={editContent}
+              onChange={(event) => setEditContent(event.target.value.slice(0, 500))}
+              maxLength={500}
+              rows={5}
+              required
+            />
+          </label>
+          <div className="card-actions">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={savingEdit || !editContent.trim()}>
+              {savingEdit ? 'Saving...' : 'Save changes'}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={savingEdit} onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : <p className="post-card-content">{displayPost.content}</p>}
       <div className="post-card-reactions">
         {REACTIONS.map((reaction) => (
           <button

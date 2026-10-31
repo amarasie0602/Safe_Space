@@ -1,4 +1,8 @@
 const Post = require('../models/Post');
+const Reply = require('../models/Reply');
+const Report = require('../models/Report');
+const User = require('../models/User');
+const { logAdminAction } = require('../utils/auditLog');
 
 // Safety-critical: keywords that trigger auto-flagging for moderation review.
 // Any post whose content matches one of these is hidden from the public feed
@@ -60,6 +64,72 @@ const adminGetPosts = async (req, res) => {
   res.json(posts);
 };
 
+const updatePost = async (req, res) => {
+  const { category, content } = req.body;
+
+  if (category !== undefined && !Post.schema.path('category').enumValues.includes(category)) {
+    return res.status(400).json({ message: 'Invalid post category' });
+  }
+  if (content !== undefined && (typeof content !== 'string' || !content.trim() || content.length > 5000)) {
+    return res.status(400).json({ message: 'content must be a non-empty string of 5000 characters or fewer' });
+  }
+  if (category === undefined && content === undefined) {
+    return res.status(400).json({ message: 'Provide a category or content to update' });
+  }
+
+  const post = await Post.findOne({ _id: req.params.id, author: req.user.id });
+  if (!post) {
+    return res.status(404).json({ message: 'Post not found' });
+  }
+
+  if (category !== undefined) post.category = category;
+  if (content !== undefined) post.content = content;
+
+  post.flagged = containsRiskKeyword(post.content);
+  post.status = post.flagged ? 'under_review' : 'visible';
+  await post.save();
+  await post.populate('author', 'pseudonym avatarId');
+
+  res.json(post);
+};
+
+const removePost = async (post, req) => {
+  const replies = await Reply.find({ post: post._id }).select('_id');
+  const replyIds = replies.map((reply) => reply._id);
+
+  await Promise.all([
+    Reply.deleteMany({ post: post._id }),
+    Report.deleteMany({
+      $or: [
+        { targetType: 'post', targetId: post._id },
+        { targetType: 'reply', targetId: { $in: replyIds } },
+      ],
+    }),
+    User.updateMany({ savedPosts: post._id }, { $pull: { savedPosts: post._id } }),
+  ]);
+  await Post.findByIdAndDelete(post._id);
+
+  if (req.user.role === 'admin') {
+    await logAdminAction({
+      actor: req.user.id,
+      action: 'post_deleted',
+      targetType: 'post',
+      targetId: post._id,
+      metadata: { category: post.category, authorId: String(post.author) },
+    });
+  }
+};
+
+const deleteOwnPost = async (req, res) => {
+  const post = await Post.findOne({ _id: req.params.id, author: req.user.id });
+  if (!post) {
+    return res.status(404).json({ message: 'Post not found' });
+  }
+
+  await removePost(post, req);
+  res.status(204).send();
+};
+
 const updatePostStatus = async (req, res) => {
   const { status } = req.body;
   const post = await Post.findByIdAndUpdate(req.params.id, { status }, { new: true });
@@ -72,12 +142,13 @@ const updatePostStatus = async (req, res) => {
 };
 
 const adminDeletePost = async (req, res) => {
-  const post = await Post.findByIdAndDelete(req.params.id);
+  const post = await Post.findById(req.params.id);
 
   if (!post) {
     return res.status(404).json({ message: 'Post not found' });
   }
 
+  await removePost(post, req);
   res.status(204).send();
 };
 
@@ -129,6 +200,8 @@ module.exports = {
   createPost,
   getPosts,
   adminGetPosts,
+  updatePost,
+  deleteOwnPost,
   updatePostStatus,
   adminDeletePost,
   toggleReaction,

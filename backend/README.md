@@ -45,8 +45,21 @@ Jest + Supertest, run against a dedicated `safespace_test` database on the
 same Atlas cluster as `MONGO_URI` (there's no local mongod in this
 environment) — dropped after each test file. Needs network access to that
 cluster. Covers auth (including recovery-code password reset), the
-risk-keyword auto-flagging gate on post creation, and admin-route access
-control.
+risk-keyword auto-flagging gate on post creation and edits, post ownership,
+and admin-route access control.
+
+## Post and account removal
+
+Authors can update or delete their own posts with `PATCH /posts/:id` and
+`DELETE /posts/:id`. Editing re-runs the safety keyword check; matching
+content is hidden from the public feed and sent to the staff review queue.
+Staff can delete posts with `DELETE /admin/posts/:id`.
+
+Admins can permanently remove non-admin accounts with
+`DELETE /admin/users/:id`. This also deletes the user's posts, threads,
+replies, reports, notifications, bookings, reviews, and push subscriptions,
+and removes their saved/blocked/reaction references. Account and post
+deletions by admins are recorded in the admin audit log.
 
 ## Structure
 

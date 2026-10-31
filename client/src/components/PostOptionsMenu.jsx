@@ -2,15 +2,20 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import api from '../api/axios';
 import { ToastContext } from '../context/ToastContext';
+import { AuthContext } from '../context/AuthContext';
 import { BlockedUsersContext } from '../context/BlockedUsersContext';
 import ConfirmDialog from './ConfirmDialog';
 
-const PostOptionsMenu = ({ post }) => {
+const PostOptionsMenu = ({ post, onEdit, onDeleted }) => {
   const [open, setOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const menuRef = useRef(null);
   const { showToast } = useContext(ToastContext);
+  const { user } = useContext(AuthContext);
   const { blockUser } = useContext(BlockedUsersContext);
+  const isOwner = user?.id === post.author?._id;
+  const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -58,6 +63,20 @@ const PostOptionsMenu = ({ post }) => {
     }
   };
 
+  const handleDeletePost = async () => {
+    setDeleting(true);
+    try {
+      await api.delete(isAdmin ? `/admin/posts/${post._id}` : `/posts/${post._id}`);
+      onDeleted?.();
+      showToast('Post deleted');
+      setConfirmAction(null);
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Unable to delete this post right now.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="post-options" ref={menuRef}>
       <button
@@ -81,6 +100,30 @@ const PostOptionsMenu = ({ post }) => {
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}
           >
+            {isOwner && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onEdit?.();
+                }}
+              >
+                Edit post
+              </button>
+            )}
+            {(isOwner || isAdmin) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  setConfirmAction('delete');
+                }}
+              >
+                Delete post
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -115,6 +158,17 @@ const PostOptionsMenu = ({ post }) => {
         )}
       </AnimatePresence>
       <AnimatePresence>
+        {confirmAction === 'delete' && (
+          <ConfirmDialog
+            key="delete"
+            title="Delete this post?"
+            message="This permanently deletes the post and its replies. This cannot be undone."
+            confirmLabel={deleting ? 'Deleting...' : 'Delete post'}
+            danger
+            onConfirm={handleDeletePost}
+            onCancel={() => !deleting && setConfirmAction(null)}
+          />
+        )}
         {confirmAction === 'post' && (
           <ConfirmDialog
             key="post"

@@ -13,12 +13,14 @@ const adminActionSchema = new mongoose.Schema({
       'user_suspended',
       'user_banned',
       'user_reinstated',
+      'user_deleted',
+      'post_deleted',
       'counselor_verified',
       'counselor_rejected',
     ],
     required: true,
   },
-  targetType: { type: String, enum: ['user', 'counselor'], required: true },
+  targetType: { type: String, enum: ['user', 'post', 'counselor'], required: true },
   // Not a hard ref — a rejected counselor's document is deleted (see
   // counselorController.adminRejectCounselor), so this id may no longer
   // resolve. `metadata` below keeps a human-readable snapshot either way.

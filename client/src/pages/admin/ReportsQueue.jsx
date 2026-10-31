@@ -6,6 +6,7 @@ import LoadingSpinner from '../../components/LoadingSpinner';
 import ErrorMessage from '../../components/ErrorMessage';
 import { ToastContext } from '../../context/ToastContext';
 import { AuthContext } from '../../context/AuthContext';
+import ConfirmDialog from '../../components/ConfirmDialog';
 
 const ReportsQueue = () => {
   const [reports, setReports] = useState([]);
@@ -13,6 +14,8 @@ const ReportsQueue = () => {
   const [loadError, setLoadError] = useState('');
   const { showToast } = useContext(ToastContext);
   const { user } = useContext(AuthContext);
+  const [userToDelete, setUserToDelete] = useState(null);
+  const [deletingUser, setDeletingUser] = useState(false);
   // Suspend/ban are admin-only on the backend (authMiddleware.adminOnly) —
   // hide the buttons for a moderator rather than show an action that would
   // just 403, since the report itself is still theirs to resolve/dismiss.
@@ -61,6 +64,21 @@ const ReportsQueue = () => {
     }
   };
 
+  const handleDeleteUser = async () => {
+    if (!userToDelete) return;
+    setDeletingUser(true);
+    try {
+      await api.delete(`/admin/users/${userToDelete.targetId}`);
+      setReports((prev) => prev.filter((report) => report.targetId !== userToDelete.targetId));
+      showToast('User and their content removed');
+      setUserToDelete(null);
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Unable to remove this user right now.');
+    } finally {
+      setDeletingUser(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader eyebrow="COMMUNITY CARE" title="Reports" description="Review concerns raised by members and record the appropriate action." />
@@ -94,11 +112,24 @@ const ReportsQueue = () => {
                 <button className="btn btn-danger btn-sm" onClick={() => handleModerate(report, 'ban')}>
                   Ban user
                 </button>
+                <button className="btn btn-danger btn-sm" onClick={() => setUserToDelete(report)}>
+                  Remove user
+                </button>
               </>
             )}
           </div>
         </Card>
       ))}
+      {userToDelete && (
+        <ConfirmDialog
+          title="Permanently remove this user?"
+          message="Their account, posts, replies, threads, and related activity will be deleted. This cannot be undone."
+          confirmLabel={deletingUser ? 'Removing...' : 'Remove user'}
+          danger
+          onConfirm={handleDeleteUser}
+          onCancel={() => !deletingUser && setUserToDelete(null)}
+        />
+      )}
     </div>
   );
 };

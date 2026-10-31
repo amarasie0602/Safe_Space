@@ -5,6 +5,8 @@ const {
   createPost,
   getPosts,
   adminGetPosts,
+  updatePost,
+  deleteOwnPost,
   updatePostStatus,
   adminDeletePost,
   toggleReaction,
@@ -19,6 +21,8 @@ router.get('/posts/category-counts', getCategoryCounts);
 router.get('/admin/posts', protect, staffOnly, adminGetPosts);
 router.patch('/admin/posts/:id/status', protect, staffOnly, updatePostStatus);
 router.delete('/admin/posts/:id', protect, staffOnly, adminDeletePost);
+router.patch('/posts/:id', protect, requireActiveUser, updatePost);
+router.delete('/posts/:id', protect, requireActiveUser, deleteOwnPost);
 router.patch('/posts/:id/react', protect, requireActiveUser, toggleReaction);
 
 module.exports = router;

@@ -1,6 +1,7 @@
 const request = require('supertest');
 const { connectTestDb, clearTestDb, disconnectTestDb } = require('./testDb');
 const User = require('../models/User');
+const Post = require('../models/Post');
 
 let app;
 
@@ -72,6 +73,11 @@ describe('moderator vs admin permission split', () => {
       .patch(`/admin/users/${target._id}/ban`)
       .set('Authorization', `Bearer ${modToken}`);
     expect(ban.status).toBe(403);
+
+    const removeUser = await request(app)
+      .delete(`/admin/users/${target._id}`)
+      .set('Authorization', `Bearer ${modToken}`);
+    expect(removeUser.status).toBe(403);
   });
 
   test('a plain user is rejected from both the moderator-level and admin-only routes', async () => {
@@ -82,6 +88,69 @@ describe('moderator vs admin permission split', () => {
 
     const analytics = await request(app).get('/admin/analytics').set('Authorization', `Bearer ${userToken}`);
     expect(analytics.status).toBe(403);
+  });
+});
+
+describe('admin post and user deletion', () => {
+  test('an admin can delete any post, while a regular user cannot use the admin route', async () => {
+    const authorToken = await registerAndLogin('test_admin_delete_author');
+    const adminToken = await makeAdmin('test_admin_delete_admin');
+    const created = await request(app)
+      .post('/posts')
+      .set('Authorization', `Bearer ${authorToken}`)
+      .send({ category: 'gratitude', content: 'A post for admin removal.' });
+
+    const denied = await request(app)
+      .delete(`/admin/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${authorToken}`);
+    expect(denied.status).toBe(403);
+
+    const removed = await request(app)
+      .delete(`/admin/posts/${created.body._id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(removed.status).toBe(204);
+    expect(await Post.findById(created.body._id)).toBeNull();
+
+    const actions = await request(app).get('/admin/actions')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(actions.body.some((entry) => entry.action === 'post_deleted')).toBe(true);
+  });
+
+  test('an admin can permanently remove a user and their posts', async () => {
+    const adminToken = await makeAdmin('test_remove_user_admin');
+    const memberToken = await registerAndLogin('test_remove_user_member');
+    const created = await request(app)
+      .post('/posts')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ category: 'gratitude', content: 'This is removed with its author.' });
+    const target = await User.findOne({ pseudonym: 'test_remove_user_member' });
+
+    const removed = await request(app)
+      .delete(`/admin/users/${target._id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(removed.status).toBe(204);
+    expect(await User.findById(target._id)).toBeNull();
+    expect(await Post.findById(created.body._id)).toBeNull();
+
+    const actions = await request(app).get('/admin/actions')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(actions.body.some((entry) => entry.action === 'user_deleted')).toBe(true);
+  });
+
+  test('admins cannot remove themselves or another admin', async () => {
+    const adminToken = await makeAdmin('test_keep_admin');
+    const self = await User.findOne({ pseudonym: 'test_keep_admin' });
+    const ownAccount = await request(app)
+      .delete(`/admin/users/${self._id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(ownAccount.status).toBe(400);
+
+    await makeAdmin('test_other_admin');
+    const otherAdmin = await User.findOne({ pseudonym: 'test_other_admin' });
+    const otherAccount = await request(app)
+      .delete(`/admin/users/${otherAdmin._id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(otherAccount.status).toBe(400);
   });
 });
 

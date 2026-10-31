@@ -10,6 +10,8 @@ const ACTION_LABELS = {
   user_suspended: 'Suspended user',
   user_banned: 'Banned user',
   user_reinstated: 'Reinstated user',
+  user_deleted: 'Removed user',
+  post_deleted: 'Deleted post',
   counselor_verified: 'Verified counselor',
   counselor_rejected: 'Rejected counselor application',
 };
